@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Lie Detector — Experimental</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js" crossorigin="anonymous"></script>
+<style>
+:root{--bg:#070b14;--card:#0e1524;--card2:#121b2e;--line:#1f2b44;--tx:#e6edf7;--mut:#7b8aa8;--cy:#22d3ee;--vi:#a78bfa;--pk:#f472b6;--ok:#34d399;--warn:#fbbf24;--bad:#fb7185;--vc:#7b8aa8}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--tx);font-family:'Space Grotesk',system-ui,sans-serif;
+ background:radial-gradient(900px 500px at 15% -10%,#1b2a5a55,transparent),radial-gradient(700px 500px at 100% 0,#5b21b633,transparent),var(--bg);padding:18px}
+.app{max-width:1040px;margin:auto;display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:900px){.app{grid-template-columns:1.15fr 1fr}.head,.foot{grid-column:1/-1}}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+h1{margin:0;font-size:26px;letter-spacing:.02em;background:linear-gradient(90deg,#fff,var(--cy) 60%,var(--vi));-webkit-background-clip:text;background-clip:text;color:transparent}
+.tag{font:700 10px 'JetBrains Mono';letter-spacing:.12em;color:var(--warn);border:1px solid #fbbf2455;background:#fbbf2418;padding:3px 8px;border-radius:99px}
+.pill{margin-left:auto;display:flex;align-items:center;gap:8px;font:500 11px 'JetBrains Mono';color:var(--mut);background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:99px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.pill.live .dot{background:var(--ok);box-shadow:0 0 10px var(--ok);animation:p 1.2s infinite}
+.pill.cal .dot{background:var(--warn);box-shadow:0 0 10px var(--warn);animation:p .7s infinite}
+@keyframes p{50%{opacity:.35}}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tabs button{flex:1;background:none;border:0;color:var(--mut);font:500 13px 'Space Grotesk';padding:9px;border-radius:9px;cursor:pointer}
+.tabs button.on{background:linear-gradient(135deg,#22d3ee26,#a78bfa26);color:var(--tx);box-shadow:inset 0 0 0 1px #22d3ee44}
+.cam{position:relative;aspect-ratio:4/3;background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px #0006,0 10px 40px #0008}
+.cam.running{border-color:var(--vc);box-shadow:0 0 28px -6px var(--vc)}
+.cam video,.cam canvas.ovl{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cam.mirror video,.cam.mirror canvas.ovl{transform:scaleX(-1)}
+.stage{position:absolute;inset:0;transform-origin:0 0;will-change:transform}
+.ibtn.on{color:var(--cy);box-shadow:inset 0 0 0 1px #22d3ee66,0 0 14px -4px var(--cy)}
+.cam:fullscreen{border-radius:0;border:0;aspect-ratio:auto}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:13px;line-height:1.6;color:var(--mut);background:linear-gradient(#070b14cc,#070b14ee);z-index:2}
+.msg .mt{max-width:340px}.msg b{color:var(--tx)}
+.msg.hide{display:none}.msg.drag{outline:2px dashed var(--cy);outline-offset:-12px;color:var(--cy)}
+.bar{height:4px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),var(--vi))}
+.ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{font:700 14px 'Space Grotesk';letter-spacing:.06em;border:0;border-radius:11px;padding:12px 26px;cursor:pointer;color:#04101a;background:linear-gradient(135deg,var(--cy),var(--ok));box-shadow:0 6px 22px -6px var(--cy);transition:.15s}
+.btn:hover{transform:translateY(-1px)}.btn.stop{background:linear-gradient(135deg,var(--bad),var(--pk));box-shadow:0 6px 22px -6px var(--bad);color:#fff}
+.btn.ghost{background:var(--card);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
+.snd{display:none;align-items:center;gap:8px}
+.ibtn{width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:11px}
+.ibtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ibtn.off{color:var(--bad)}
+#vol{width:90px;accent-color:var(--cy)}
+.fname{font:400 11px 'JetBrains Mono';color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.verdict{position:relative;overflow:hidden;background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.verdict:before{content:"";position:absolute;inset:-40% 30% auto -20%;height:140%;background:radial-gradient(circle,var(--vc),transparent 60%);opacity:.14;pointer-events:none}
+.vtop{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;position:relative}
+.k{font:500 10px 'JetBrains Mono';letter-spacing:.14em;color:var(--mut)}
+.big{font:700 38px 'JetBrains Mono';line-height:1.1}
+.vtxt{font:700 22px 'Space Grotesk';letter-spacing:.06em;color:var(--vc);text-shadow:0 0 18px var(--vc);text-align:right}
+.gauge{position:relative;height:10px;border-radius:99px;margin-top:16px;background:linear-gradient(90deg,var(--ok),var(--warn) 55%,var(--bad))}
+.gauge i{position:absolute;top:-4px;width:4px;height:18px;border-radius:3px;background:#fff;box-shadow:0 0 10px #fff;left:50%;transition:left .2s}
+.gl{display:flex;justify-content:space-between;font:500 9px 'JetBrains Mono';color:var(--mut);margin-top:6px;letter-spacing:.1em}
+.grid{display:grid;gap:10px}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(2,1fr)}
+@media(min-width:520px){.g4{grid-template-columns:repeat(4,1fr)}}
+.card{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.lbl{font:500 10px 'JetBrains Mono';letter-spacing:.14em;color:var(--cy)}.lbl.v{color:var(--vi)}
+.val{font:700 19px 'JetBrains Mono';margin-top:4px}.val small{font-size:10px;color:var(--mut);font-weight:400}
+.eyes canvas,#gp{width:100%;display:block;border-radius:8px;background:#04070d;margin-top:6px}
+.cp{font:400 9px 'JetBrains Mono';text-align:center;color:var(--mut);margin-top:5px}
+canvas.s{width:100%;height:56px;display:block;margin-top:6px}
+.sum{font:400 12px/1.6 'JetBrains Mono';color:var(--tx);display:none;border-left:3px solid var(--vi);background:#a78bfa14}
+.foot{font-size:11px;color:var(--mut);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
+.foot b{color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="head">
+    <h1>AI Lie Detector</h1><span class="tag">EXPERIMENTAL</span>
+    <div class="pill" id="pill"><span class="dot"></span><span id="st">IDLE</span></div>
+  </div>
+
+  <div class="col">
+    <div class="tabs"><button id="tCam" class="on">📷 Live camera</button><button id="tFile">🎞 Video file</button></div>
+    <div class="cam mirror" id="cam">
+      <div class="stage" id="stage"><video id="v" playsinline muted></video><canvas class="ovl" id="ov"></canvas></div>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div class="bar" id="pbar" style="display:none"><i id="pfill"></i></div>
+    <div class="ctl">
+      <button class="btn" id="main">▶ START</button>
+      <button class="btn ghost" id="pick" style="display:none">Choose video…</button>
+      <span class="snd" id="sndbox">
+        <button class="btn ghost ibtn" id="snd" type="button" title="Sound on/off" aria-label="Toggle sound" aria-pressed="true">
+          <svg id="icOn" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+          <svg id="icOff" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>
+        </button>
+        <input type="range" id="vol" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+      </span>
+      <button class="btn ghost ibtn on" id="zoom" type="button" title="Auto-zoom to face" aria-label="Auto-zoom to face" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6M8 11h6"/></svg>
+      </button>
+      <button class="btn ghost ibtn" id="fs" type="button" title="Fullscreen" aria-label="Fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+      <span class="fname" id="fname"></span>
+      <input type="file" id="file" accept="video/*" hidden>
+    </div>
+    <div class="card sum" id="sum"></div>
+  </div>
+
+  <div class="col">
+    <div class="verdict">
+      <div class="vtop">
+        <div><div class="k">RAW INDEX</div><div class="big" id="idx">—</div></div>
+        <div><div class="k" style="text-align:right">VERDICT</div><div class="vtxt" id="ver">STANDBY</div></div>
+      </div>
+      <div class="gauge"><i id="gm"></i></div>
+      <div class="gl"><span>TRUTH</span><span>UNCERTAIN</span><span>LIE</span></div>
+    </div>
+
+    <div class="grid g3">
+      <div class="card"><div class="lbl">GAZE PATH</div><canvas id="gp" width="140" height="110"></canvas></div>
+      <div class="card eyes"><div class="lbl v">L PUPIL</div><canvas id="eL" width="90" height="70"></canvas><div class="cp" id="pL">—</div></div>
+      <div class="card eyes"><div class="lbl v">R PUPIL</div><canvas id="eR" width="90" height="70"></canvas><div class="cp" id="pR">—</div></div>
+    </div>
+    <div class="grid g4">
+      <div class="card"><div class="lbl">SACCADES</div><div class="val" id="sac">0<small> /min</small></div></div>
+      <div class="card"><div class="lbl">LAST JUMP</div><div class="val" id="jmp">—</div></div>
+      <div class="card"><div class="lbl">FIXATION</div><div class="val" id="fix">0<small> s</small></div></div>
+      <div class="card"><div class="lbl">L/R SYNC</div><div class="val" id="syn">—</div></div>
+      <div class="card"><div class="lbl">BLINKS</div><div class="val" id="bl">0</div></div>
+      <div class="card"><div class="lbl">BLINK RATE</div><div class="val" id="br">0<small> /m</small></div></div>
+      <div class="card"><div class="lbl">PUPIL Δ</div><div class="val" id="pd">—</div></div>
+      <div class="card"><div class="lbl">LIDS OPEN</div><div class="val" id="lo">—</div></div>
+    </div>
+    <div class="card"><div class="lbl v" style="display:flex;justify-content:space-between">PUPIL DIAMETER <span id="pm" style="color:var(--mut)"></span></div><canvas class="s" id="sP" width="800" height="112"></canvas></div>
+    <div class="card"><div class="lbl v" style="display:flex;justify-content:space-between">INDEX TIMELINE <span id="cal" style="color:var(--mut)"></span></div><canvas class="s" id="sI" width="800" height="140" style="height:70px"></canvas></div>
+  </div>
+
+  <div class="foot"><b>Entertainment only.</b> Pupil size, blinking and gaze change with light, effort, fatigue, emotion and camera quality, not just lying. Pupil diameter is estimated from pixels, not measured. This is not a valid lie detector and must not be used to judge real people. Only analyse videos of people who agreed to it.</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const video=$('v'),ov=$('ov'),oc=ov.getContext('2d'),camEl=$('cam');
+const cap=document.createElement('canvas'),cc=cap.getContext('2d',{willReadFrequently:true});
+const IRIS_MM=11.7,CAL_MS=10000,C={cy:'#22d3ee',vi:'#a78bfa',pk:'#f472b6',ok:'#34d399',warn:'#fbbf24',bad:'#fb7185'};
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),ema=(o,n,a)=>o==null?n:o+(n-o)*a;
+let zoomOn=true,Z=null,soundOn=true,S,mode='cam',running=false,fm=null,stream=null,fileURL=null,MIR=-1;
+
+function resetState(){Z=null;$('stage').style.transform='';
+  S={t0:performance.now(),calDone:false,pup:[],idxH:[],gaze:[],blinks:[],sacs:[],nBlink:0,pL:null,pR:null,openMax:.25,inBlink:false,
+     lastG:null,lastSac:0,fixStart:performance.now(),jump:null,syncW:[],idx:50,base:null,lastT:0,vc:{t:0,u:0,l:0},sumIdx:0,n:0};
+  ['idx'].forEach(i=>$(i).textContent='—');$('cal').textContent='';$('sum').style.display='none';
+}
+resetState();
+
+function setStatus(t,cls){$('st').textContent=t;$('pill').className='pill '+(cls||'')}
+function setVC(c){$('app').style.setProperty('--vc',c)}
+function showMsg(t){const m=$('msg');m.innerHTML='<div class="mt">'+t+'</div>';m.classList.remove('hide')}
+function idleMsg(){showMsg(mode==='cam'?'Click <b>START</b> to use your webcam.<br>Video never leaves your device.<br>Look at the camera in steady light for ~10 s to calibrate.'
+  :'Choose or drop a video file here, then click <b>START</b>.<br>Best with one front-facing, well-lit face.<br>The first 10 s are used as the baseline.')}
+idleMsg();
+
+function applySound(){
+  video.muted=mode==='cam'||!soundOn;            // camera mode stays muted to avoid echo
+  video.volume=+$('vol').value;
+  $('icOn').style.display=soundOn?'':'none';$('icOff').style.display=soundOn?'none':'';
+  $('snd').classList.toggle('off',!soundOn);$('snd').setAttribute('aria-pressed',soundOn);
+}
+$('snd').onclick=()=>{soundOn=!soundOn;applySound()};
+$('vol').oninput=()=>{if($('vol').value>0&&!soundOn)soundOn=true;applySound()};
+$('zoom').onclick=()=>{zoomOn=!zoomOn;$('zoom').classList.toggle('on',zoomOn);$('zoom').setAttribute('aria-pressed',zoomOn);Z=null;if(!zoomOn)$('stage').style.transform=''};
+$('fs').onclick=()=>{document.fullscreenElement?document.exitFullscreen():camEl.requestFullscreen&&camEl.requestFullscreen()};
+function updateZoom(lm,vw,vh){
+  const st=$('stage');if(!zoomOn){st.style.transform='';return}
+  const cw=camEl.clientWidth,ch=camEl.clientHeight,k=Math.min(cw/vw,ch/vh),ox=(cw-vw*k)/2,oy=(ch-vh*k)/2;
+  let a=1,b=0,c=1,d=0;for(const p of lm){if(p.x<a)a=p.x;if(p.x>b)b=p.x;if(p.y<c)c=p.y;if(p.y>d)d=p.y}
+  let l=ox+a*vw*k,r=ox+b*vw*k;if(MIR<0){const t=cw-r;r=cw-l;l=t}
+  const t=oy+c*vh*k,bo=oy+d*vh*k,cx=(l+r)/2,cy=(t+bo)/2,fs=Math.max(r-l,bo-t);
+  const z=clamp(Math.min(cw,ch)*.6/fs,1,5);
+  Z=Z?{z:ema(Z.z,z,.08),x:ema(Z.x,cx,.08),y:ema(Z.y,cy,.08)}:{z,x:cx,y:cy};
+  const tx=clamp(cw/2-Z.z*Z.x,cw-Z.z*cw,0),ty=clamp(ch/2-Z.z*Z.y,ch-Z.z*ch,0);
+  st.style.transform=`translate(${tx}px,${ty}px) scale(${Z.z})`;
+}
+function setMode(m){
+  if(running)stop();
+  mode=m;MIR=m==='cam'?-1:1;
+  $('tCam').classList.toggle('on',m==='cam');$('tFile').classList.toggle('on',m==='file');
+  camEl.classList.toggle('mirror',m==='cam');
+  $('pick').style.display=m==='file'?'':'none';$('fname').style.display=m==='file'?'':'none';
+  $('pbar').style.display=m==='file'?'':'none';$('sndbox').style.display=m==='file'?'flex':'none';applySound();
+  if(m==='file'&&fileURL){video.srcObject=null;video.src=fileURL}
+  idleMsg();
+}
+$('tCam').onclick=()=>setMode('cam');$('tFile').onclick=()=>setMode('file');
+$('pick').onclick=()=>$('file').click();
+function loadFile(f){
+  if(!f||!f.type.startsWith('video/'))return showMsg('That is not a video file.');
+  if(fileURL)URL.revokeObjectURL(fileURL);fileURL=URL.createObjectURL(f);$('fname').textContent=f.name;
+  video.srcObject=null;video.src=fileURL;idleMsg();
+}
+$('file').onchange=e=>loadFile(e.target.files[0]);
+const msgEl=$('msg');
+['dragover','dragenter'].forEach(ev=>camEl.addEventListener(ev,e=>{e.preventDefault();if(mode==='file')msgEl.classList.add('drag')}));
+['dragleave','drop'].forEach(ev=>camEl.addEventListener(ev,e=>{e.preventDefault();msgEl.classList.remove('drag')}));
+camEl.addEventListener('drop',e=>{if(mode==='file')loadFile(e.dataTransfer.files[0])});
+video.ontimeupdate=()=>{if(mode==='file'&&video.duration)$('pfill').style.width=(video.currentTime/video.duration*100)+'%'};
+video.onended=()=>{if(running&&mode==='file')stop(true)};
+
+$('main').onclick=()=>running?stop():start();
+async function start(){
+  if(mode==='file'&&!fileURL){showMsg('Choose a video file first.');return}
+  try{
+    setStatus('LOADING MODEL','cal');showMsg('Loading eye-tracking model…');$('main').disabled=true;
+    if(!fm){
+      fm=new FaceMesh({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/${f}`});
+      fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+      fm.onResults(onResults);await fm.initialize();
+    }
+    resetState();
+    if(mode==='cam'){
+      stream=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720,facingMode:'user'},audio:false});
+      video.removeAttribute('src');video.srcObject=stream;
+    }else{video.srcObject=null;video.src=fileURL;video.currentTime=0;}
+    applySound();
+    try{await video.play()}
+    catch(err){ if(mode==='file'){soundOn=false;applySound();await video.play()} else throw err }
+    running=true;$('msg').classList.add('hide');camEl.classList.add('running');
+    $('main').textContent='■ STOP';$('main').classList.add('stop');setStatus('CALIBRATING','cal');
+    (async()=>{while(running){if(video.readyState>=2&&!video.paused)await fm.send({image:video});await new Promise(r=>requestAnimationFrame(r));}})();
+  }catch(e){showMsg('Could not start: '+e.message+'<br>Allow camera access, and serve over https or localhost.');setStatus('ERROR');}
+  $('main').disabled=false;
+}
+function stop(done){
+  running=false;$('stage').style.transform='';Z=null;camEl.classList.remove('running');
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null}
+  video.pause();$('main').textContent='▶ START';$('main').classList.remove('stop');
+  setStatus(done?'FINISHED':'STOPPED');
+  const t=S.vc.t+S.vc.u+S.vc.l;
+  if(t>10){const p=x=>(x/t*100).toFixed(0)+'%';const s=$('sum');s.style.display='block';
+    s.innerHTML=`<b>Summary</b> (${(S.n)} analysed frames)<br>Average index: <b>${(S.sumIdx/S.n).toFixed(1)}</b><br>Leans truth ${p(S.vc.t)} · Uncertain ${p(S.vc.u)} · Leans lie ${p(S.vc.l)}`;}
+  if(!done||mode==='cam')idleMsg(),$('msg').classList.remove('hide');
+  if(done)$('msg').classList.add('hide');
+}
+
+function pupilFromCrop(cx,cy,irisR,out){
+  const R=Math.max(6,irisR),size=Math.round(R*2.4),x0=Math.round(cx-size/2),y0=Math.round(cy-size/2);
+  if(x0<0||y0<0||x0+size>cap.width||y0+size>cap.height)return null;
+  const N=48;out.width=N;out.height=Math.round(N*.78);
+  const img=document.createElement('canvas');img.width=img.height=N;const ic=img.getContext('2d',{willReadFrequently:true});
+  ic.drawImage(cap,x0,y0,size,size,0,0,N,N);
+  const d=ic.getImageData(0,0,N,N).data,rr=N/2/1.2,vals=[];
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const dx=x-N/2+.5,dy=y-N/2+.5;if(dx*dx+dy*dy<=rr*rr*.9){const i=(y*N+x)*4;vals.push(.3*d[i]+.59*d[i+1]+.11*d[i+2]);}}
+  const so=[...vals].sort((a,b)=>a-b),p10=so[Math.floor(so.length*.1)],p50=so[Math.floor(so.length*.5)],thr=p10+(p50-p10)*.45;
+  let dark=0;vals.forEach(v=>{if(v<thr)dark++});
+  const ratio=clamp(Math.sqrt(dark/vals.length)*.95,.2,.75),o=out.getContext('2d');
+  o.clearRect(0,0,out.width,out.height);o.drawImage(cap,x0,y0,size,size,0,(out.height-out.width)/2,out.width,out.width);
+  const mx=out.width/2,my=out.height/2;
+  o.lineWidth=1.3;o.strokeStyle=C.cy;o.beginPath();o.arc(mx,my,rr*.85,0,7);o.stroke();
+  o.strokeStyle=C.pk;o.beginPath();o.arc(mx,my,ratio*rr*.85,0,7);o.stroke();
+  return ratio;
+}
+function eyeData(lm,W,H,iris,c1,c2,top,bot){
+  const P=i=>({x:lm[i].x*W,y:lm[i].y*H}),c=P(iris);let sum=0;
+  for(let k=1;k<=4;k++){const p=P(iris+k);sum+=Math.hypot(p.x-c.x,p.y-c.y)}
+  const a=P(c1),b=P(c2),t=P(top),u=P(bot),ew=Math.hypot(b.x-a.x,b.y-a.y);
+  return{c,irisR:sum/4,t:((c.x-a.x)*(b.x-a.x)+(c.y-a.y)*(b.y-a.y))/(ew*ew),open:Math.hypot(t.x-u.x,t.y-u.y)/ew,gy:-(c.y-(t.y+u.y)/2)/ew};
+}
+
+function onResults(res){
+  if(!running)return;
+  const vw=video.videoWidth,vh=video.videoHeight;if(!vw)return;
+  const sc=Math.min(1,960/vw),W=Math.round(vw*sc),H=Math.round(vh*sc);
+  if(ov.width!==W||ov.height!==H){ov.width=cap.width=W;ov.height=cap.height=H}
+  cc.drawImage(video,0,0,W,H);oc.clearRect(0,0,W,H);
+  const now=performance.now(),dt=Math.max(.001,(now-(S.lastT||now))/1000);S.lastT=now;
+  if(!res.multiFaceLandmarks||!res.multiFaceLandmarks[0]){$('ver').textContent='NO FACE';setVC('#7b8aa8');return}
+  const lm=res.multiFaceLandmarks[0];updateZoom(lm,vw,vh);
+  const R=eyeData(lm,W,H,468,33,133,159,145),L=eyeData(lm,W,H,473,263,362,386,374);
+  const gR=R.t-.5,gL=-(L.t-.5);
+  const gX=clamp(MIR*(gR+gL)/2*7,-1.2,1.2),gY=clamp((R.gy+L.gy)/2*5,-1.2,1.2);
+  S.syncW.push(Math.abs(gR-gL));if(S.syncW.length>45)S.syncW.shift();
+  const sync=100*(1-clamp(S.syncW.reduce((a,b)=>a+b,0)/S.syncW.length*7,0,1));
+  const open=(R.open+L.open)/2;S.openMax=Math.max(open,S.openMax*.9995+open*.0005);
+  const lids=clamp(open/S.openMax*100,0,100);
+  if(lids<62&&!S.inBlink){S.inBlink=true;S.nBlink++;S.blinks.push(now)}
+  if(lids>75)S.inBlink=false;
+  S.blinks=S.blinks.filter(t=>now-t<30000);
+  const winS=Math.min(30,(now-S.t0)/1000),brate=S.blinks.length/Math.max(5,winS)*60;
+  if(!S.inBlink){
+    if(S.lastG){const dd=Math.hypot(gX-S.lastG.x,gY-S.lastG.y);
+      if(dd/dt>3.2&&now-S.lastSac>140){S.lastSac=now;S.sacs.push(now);S.fixStart=now;S.jump=dd*12}}
+    S.lastG={x:gX,y:gY};S.gaze.push({x:gX,y:gY,t:now});
+  }
+  S.gaze=S.gaze.filter(g=>now-g.t<2000);S.sacs=S.sacs.filter(t=>now-t<30000);
+  const srate=S.sacs.length/Math.max(5,winS)*60;
+  if(!S.inBlink&&lids>80){
+    const rR=pupilFromCrop(R.c.x,R.c.y,R.irisR,$('eR')),rL=pupilFromCrop(L.c.x,L.c.y,L.irisR,$('eL'));
+    if(rR!=null)S.pR=ema(S.pR,rR,.15);if(rL!=null)S.pL=ema(S.pL,rL,.15);
+  }
+  if(S.pL!=null&&S.pR!=null){
+    const mm=(S.pL+S.pR)/2*IRIS_MM;S.pup.push(mm);if(S.pup.length>400)S.pup.shift();
+    $('pL').textContent=`Ø ${(S.pL*L.irisR*2).toFixed(1)}px ≈ ${(S.pL*IRIS_MM).toFixed(1)}mm`;
+    $('pR').textContent=`Ø ${(S.pR*R.irisR*2).toFixed(1)}px ≈ ${(S.pR*IRIS_MM).toFixed(1)}mm`;
+    $('pm').textContent=mm.toFixed(2)+' mm';
+  }
+  const pr=(S.pL+S.pR)/2||.4;
+  [R,L].forEach(e=>{oc.lineWidth=2;oc.strokeStyle=C.cy;oc.beginPath();oc.arc(e.c.x,e.c.y,e.irisR,0,7);oc.stroke();
+    oc.strokeStyle=C.pk;oc.beginPath();oc.arc(e.c.x,e.c.y,e.irisR*pr,0,7);oc.stroke()});
+  const el=now-S.t0,last=S.pup.slice(-30),pAvg=last.reduce((a,b)=>a+b,0)/Math.max(1,last.length);
+  if(!S.calDone){
+    $('cal').textContent=`CALIBRATING ${Math.min(100,Math.round(el/CAL_MS*100))}%`;
+    if(el>CAL_MS&&S.pup.length>20){S.calDone=true;S.base={p:S.pup.reduce((a,b)=>a+b,0)/S.pup.length,b:brate,s:srate};$('cal').textContent='LIVE';setStatus('LIVE','live')}
+  }else{
+    const b=S.base,zP=(pAvg-b.p)/(b.p*.08),zB=(brate-b.b)/Math.max(6,b.b*.4),zS=(srate-b.s)/Math.max(10,b.s*.4);
+    const gz=S.gaze,av=gz.length?gz.filter(g=>Math.abs(g.x)>.6||g.y<-.6).length/gz.length:0;
+    S.idx=ema(S.idx,50+22*Math.tanh((8*zP+5*zB+4*zS+30*(av-.25))/40),.05);
+  }
+  S.idxH.push(S.calDone?S.idx:null);if(S.idxH.length>600)S.idxH.shift();
+  const v=S.idx,ve=$('ver');
+  if(!S.calDone){ve.textContent='CALIBRATING';setVC(C.warn);$('idx').textContent='—'}
+  else{
+    $('idx').textContent=v.toFixed(3);S.n++;S.sumIdx+=v;
+    if(v>=62){ve.textContent='LEANS LIE';setVC(C.bad);S.vc.l++}
+    else if(v>=55){ve.textContent='UNCERTAIN';setVC(C.warn);S.vc.u++}
+    else{ve.textContent='LEANS TRUTH';setVC(C.ok);S.vc.t++}
+    $('gm').style.left=clamp((v-28)/44,0,1)*100+'%';
+    $('pd').innerHTML=`${((pAvg/S.base.p-1)*100).toFixed(1)}<small>%</small>`;
+  }
+  $('sac').innerHTML=`${srate.toFixed(0)}<small> /min</small>`;
+  $('jmp').innerHTML=S.jump?`${S.jump.toFixed(1)}<small>°</small>`:'—';
+  $('fix').innerHTML=`${((now-S.fixStart)/1000).toFixed(2)}<small> s</small>`;
+  $('syn').innerHTML=`${sync.toFixed(1)}<small>%</small>`;
+  $('bl').textContent=S.nBlink;$('br').innerHTML=`${brate.toFixed(0)}<small> /m</small>`;
+  $('lo').innerHTML=`${lids.toFixed(1)}<small>%</small>`;
+  drawGaze(gX,gY);drawSpark($('sP'),S.pup,C.vi);drawIdx();
+}
+function drawGaze(x,y){
+  const c=$('gp'),g=c.getContext('2d'),w=c.width,h=c.height;g.clearRect(0,0,w,h);
+  g.strokeStyle='#1f2b44';g.lineWidth=1;g.beginPath();g.moveTo(w/2,0);g.lineTo(w/2,h);g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();
+  g.beginPath();g.arc(w/2,h/2,h*.4,0,7);g.stroke();
+  g.strokeStyle=C.cy;g.lineWidth=1.6;g.beginPath();
+  S.gaze.forEach((p,i)=>{const px=w/2+p.x*w*.4,py=h/2-p.y*h*.4;i?g.lineTo(px,py):g.moveTo(px,py)});g.stroke();
+  g.fillStyle=C.pk;g.shadowColor=C.pk;g.shadowBlur=10;g.beginPath();g.arc(w/2+x*w*.4,h/2-y*h*.4,4,0,7);g.fill();g.shadowBlur=0;
+  g.fillStyle='#7b8aa8';g.font='9px monospace';g.fillText('U',w/2-3,10);g.fillText('D',w/2-3,h-3);g.fillText('L',3,h/2-3);g.fillText('R',w-10,h/2-3);
+}
+function drawSpark(c,arr,col){
+  const g=c.getContext('2d'),w=c.width,h=c.height;g.clearRect(0,0,w,h);if(arr.length<2)return;
+  const mn=Math.min(...arr),mx=Math.max(...arr),r=Math.max(.2,mx-mn);
+  const pts=arr.map((v,i)=>[i/(arr.length-1)*w,h-6-(v-mn)/r*(h-12)]);
+  g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));
+  g.strokeStyle=col;g.lineWidth=2.5;g.shadowColor=col;g.shadowBlur=8;g.stroke();g.shadowBlur=0;
+  g.lineTo(w,h);g.lineTo(0,h);const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,col+'44');gr.addColorStop(1,col+'00');g.fillStyle=gr;g.fill();
+}
+function drawIdx(){
+  const c=$('sI'),g=c.getContext('2d'),w=c.width,h=c.height;g.clearRect(0,0,w,h);
+  g.fillStyle='#fb718518';g.fillRect(0,0,w,h*.25);g.fillStyle='#34d39918';g.fillRect(0,h*.7,w,h*.3);
+  g.strokeStyle='#1f2b44';g.setLineDash([6,6]);g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();g.setLineDash([]);
+  g.strokeStyle=C.cy;g.lineWidth=2.5;g.shadowColor=C.cy;g.shadowBlur=8;g.beginPath();let st=false;
+  S.idxH.forEach((v,i)=>{if(v==null)return;const x=i/599*w,y=h-clamp((v-28)/44,0,1)*h;st?g.lineTo(x,y):g.moveTo(x,y);st=true});g.stroke();g.shadowBlur=0;
+}
+</script>
+</body>
+</html>
